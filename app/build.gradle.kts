@@ -25,6 +25,8 @@ require(edition == null || edition == "standard" || edition == "pixel") { "forev
 val standaloneBuild = providers.gradleProperty("foreverStandalone").orNull == "true"
 val previewBuild = edition == null && providers.gradleProperty("foreverPreview").orNull == "true"
 val pixelVulkanTestBuild = edition == "pixel" || providers.gradleProperty("foreverPixelVulkanTest").orNull == "true"
+// Personal fork build: installs beside the official apps instead of replacing them.
+val forkBuild = providers.gradleProperty("foreverFork").orNull == "true"
 
 android {
     namespace = "app.gamenative"
@@ -60,11 +62,13 @@ android {
 
         // Keep this suffix for updates to the preview first shipped as .22.
         if (previewBuild) applicationIdSuffix = ".preview22"
+        if (forkBuild) applicationIdSuffix = ".fork"
 
         minSdk = 26
 
         manifestPlaceholders["screenOrientation"] = "unspecified"
         manifestPlaceholders["mobileAppLabel"] = when {
+            forkBuild -> "WoW Forever (My Build)"
             edition == "pixel" -> "WoW Forever Mobile Pixel"
             edition == "standard" -> "@string/mobile_app_name"
             previewBuild && pixelVulkanTestBuild -> "WoW Forever Mobile Pixel"

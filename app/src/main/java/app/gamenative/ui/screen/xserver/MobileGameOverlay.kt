@@ -143,7 +143,7 @@ internal fun BoxScope.MobileGameOverlay(
     gameSurfaceBounds: () -> RectF?,
     frameRate: MobileFrameRate,
 ) {
-    if (!visible || receiver == null) return
+    if (!visible || receiver == null || controls.overlayHidden) return
     DisposableEffect(controls, receiver, canPlayWithTouch) {
         onDispose {
             controls.closeChat()
@@ -176,7 +176,7 @@ internal fun BoxScope.MobileGameOverlay(
     SideEffect { controls.lookSensitivity = sensitivity }
     LaunchedEffect(controls, preferences) { controls.hideControls(preferences.getBoolean("hide_controls", false)) }
 
-    val compactToolbar = toolbarMinimized && playing && !chatting && !chatFullscreen && editor == null
+    val compactToolbar = toolbarMinimized && !chatting && !chatFullscreen && editor == null
     fun setToolbarMinimized(minimized: Boolean) {
         toolbarMinimized = minimized
         preferences.edit().putBoolean("toolbar_minimized", minimized).apply()
@@ -319,7 +319,7 @@ internal fun BoxScope.MobileGameOverlay(
                     .onSizeChanged { toolbar = it }
             } else {
                 Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 5.dp)
-                    .onSizeChanged { toolbar = it }
+                    .onSizeChanged { if (!compactToolbar) toolbar = it }
             }
             Surface(
                 modifier = toolbarModifier.hudOpacity(if (playing) style.opacity else 1f),
@@ -399,7 +399,7 @@ internal fun BoxScope.MobileGameOverlay(
                         }
                     }
 
-                    if (playing && !chatting && !chatFullscreen && editor == null) {
+                    if (!chatting && !chatFullscreen && editor == null) {
                         IconButton(onClick = { setToolbarMinimized(true) }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.mobile_collapse_toolbar))
                         }
@@ -469,6 +469,10 @@ internal fun BoxScope.MobileGameOverlay(
                                     onToggleFullscreen()
                                 })
                             }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.mobile_hide_touch_overlay)) }, onClick = {
+                                showMenu = false
+                                controls.toggleOverlayHidden(context)
+                            })
                             DropdownMenuItem(text = { Text(stringResource(R.string.mobile_diagnostics)) }, onClick = {
                                 showMenu = false
                                 showDiagnostics = true
@@ -509,7 +513,7 @@ internal fun BoxScope.MobileGameOverlay(
             }
         }
 
-        if (browserConnectionStalled && !playing && toolbar.height > 0) {
+        if (browserConnectionStalled && !playing && !compactToolbar && toolbar.height > 0) {
             Surface(
                 modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding()
                     .padding(top = with(density) { toolbar.height.toDp() } + 9.dp),
