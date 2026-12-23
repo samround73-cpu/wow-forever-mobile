@@ -22,3 +22,8 @@ Based on bthginfo/wow-forever-mobile at tag `v2.4.4-mobile.43` (21 Dec 2026). Mo
 - **Lower resolutions**: 480p and 540p join 720p, 900p and 1080p.
 - **Performance overlay**: a launcher switch that turns on DXVK's HUD (fps, frame times, GPU load, CS thread,
   submissions, draw calls) to show whether the GPU or the CPU side limits the frame rate.
+- **DXVK 2.7.1 (experimental, Pixel builds)**: a "DXVK" option on the launcher. 2.7.1 has DXVK's tiler
+  optimisations (fewer render pass splits, cheaper store ops), which 2.4.1 lacks; they target tile-based GPUs such as
+  Mali and PowerVR. It is built from source in the workflow with the Pixel BGRA8 storage-view fix ported
+  (`tools/dxvk-powervr-2.7/`), and `dxvk.tilerMode = True` is set explicitly. 2.7 needs VK_KHR_maintenance5 (core in
+  Vulkan 1.4), so 2.4.1 stays the default.

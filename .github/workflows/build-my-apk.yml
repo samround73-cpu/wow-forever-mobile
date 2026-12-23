@@ -66,6 +66,20 @@ jobs:
         if: inputs.pixel
         run: tools/fetch_pixel_component.sh
 
+      # The experimental DXVK 2.7.1 choice (tiler optimisations), built from source with the Pixel fix ported.
+      - name: Build DXVK 2.7.1 for Pixel
+        if: inputs.pixel
+        env:
+          LLVM_MINGW: llvm-mingw-20261104-ucrt-ubuntu-22.04-x86_64
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq meson ninja-build glslang-tools zstd > /dev/null
+          git clone --quiet https://github.com/doitsujin/dxvk.git "$RUNNER_TEMP/dxvk"
+          git -C "$RUNNER_TEMP/dxvk" -c advice.detachedHead=false checkout --quiet c3dd74be6baec53786d4e064a572185b70347a17
+          git -C "$RUNNER_TEMP/dxvk" submodule update --init --recursive --quiet
+          bash tools/dxvk-powervr-2.7/build.sh "$RUNNER_TEMP/dxvk" "$RUNNER_TEMP/$LLVM_MINGW/bin"
+          ls -l app/src/pixelTest/assets/bundled_components/
+
       - name: Write local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
@@ -99,8 +113,10 @@ jobs:
           ./gradlew --no-daemon -PforeverFork=true -PforeverEdition=$edition :app:assembleModernRelease
           cp app/build/outputs/apk/modern/release/app-modern-release.apk WoW-Forever-My-Build.apk
           if [ "$PIXEL" = "true" ]; then
-            unzip -l WoW-Forever-My-Build.apk | grep -q "assets/bundled_components/dxvk-2.4.1-wow-powervr.wcp" \
-              || { echo "::error::The Pixel APK is missing the PowerVR DXVK component"; exit 1; }
+            for c in dxvk-2.4.1-wow-powervr.wcp dxvk-2.7.1-wow-powervr.wcp; do
+              unzip -l WoW-Forever-My-Build.apk | grep -q "assets/bundled_components/$c" \
+                || { echo "::error::The Pixel APK is missing $c"; exit 1; }
+            done
           fi
 
       - name: Remove signing files

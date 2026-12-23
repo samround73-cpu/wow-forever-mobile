@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -477,6 +478,14 @@ internal fun WoWForeverScreen(
                             GraphicsMode.save(context, it)
                             graphicsMode = it
                         }
+                        var dxvkChoice by remember { mutableStateOf(DxvkChoice.current(context)) }
+                        OptionMenu(
+                            stringResource(R.string.mobile_launcher_dxvk_choice, dxvkChoice.label),
+                            Icons.Default.Memory, DxvkChoice.entries, dxvkChoice, { it.label }, !isLaunching,
+                        ) {
+                            DxvkChoice.save(context, it)
+                            dxvkChoice = it
+                        }
                     }
                     var performanceOverlay by remember { mutableStateOf(PerformanceOverlay.enabled(context)) }
                     LinkButton(
@@ -830,6 +839,29 @@ private fun performanceCpuCores(): String {
     return if (fast.size >= 2) fast.sorted().joinToString(",") else allCpuCores()
 }
 
+/**
+ * Fork option (Pixel builds): DXVK 2.7.1, whose tiler optimisations cut render pass splits on Mali and PowerVR.
+ * It needs VK_KHR_maintenance5, so it stays a choice beside the 2.4.1 build.
+ */
+enum class DxvkChoice(val label: String) {
+    STABLE("2.4.1"), NEWER("2.7.1 (experimental)");
+
+    companion object {
+        private const val KEY_DXVK = "dxvk_choice"
+        private const val NEWER_VERSION = "2.7.1-wow-powervr"
+
+        fun current(context: Context): DxvkChoice =
+            prefs(context).getString(KEY_DXVK, null)?.let { saved -> entries.firstOrNull { it.name == saved } } ?: STABLE
+
+        fun save(context: Context, choice: DxvkChoice) {
+            prefs(context).edit().putString(KEY_DXVK, choice.name).apply()
+        }
+
+        fun versionFor(gpu: GpuProfile, choice: DxvkChoice): String =
+            if (choice == NEWER && gpu.usesSystemDriver) NEWER_VERSION else gpu.dxvkVersion
+    }
+}
+
 /** Fork option: DXVK's on-screen performance overlay. */
 object PerformanceOverlay {
     private const val KEY_PERFORMANCE_OVERLAY = "performance_overlay"
@@ -1104,7 +1136,7 @@ private suspend fun prepareLaunch(
     val containerManager = ContainerManager(context)
     val config = containerConfig(
         gameRoot, gpu, screenSize, WowMachineIdentity.load(context), GraphicsMode.current(context),
-        PerformanceOverlay.enabled(context),
+        PerformanceOverlay.enabled(context), DxvkChoice.current(context),
     )
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
@@ -1135,6 +1167,7 @@ private fun containerConfig(
     identity: WowMachineIdentity,
     mode: GraphicsMode,
     performanceOverlay: Boolean,
+    dxvkChoice: DxvkChoice,
 ): JSONObject {
     val samsungEnv = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) " FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1" else ""
     val turnipEnv = gpu.tuDebug?.let { " MESA_VK_WSI_PRESENT_MODE=mailbox TU_DEBUG=$it" }.orEmpty()
@@ -1156,8 +1189,9 @@ private fun containerConfig(
         put("cpuList", cores)
         put("cpuListWoW64", cores)
         put("displayRenderer", "vulkan")
-        put("dxwrapper", "dxvk-${gpu.dxvkVersion}-1")
-        put("dxwrapperConfig", "version=${gpu.dxvkVersion}-1")
+        val dxvk = DxvkChoice.versionFor(gpu, dxvkChoice)
+        put("dxwrapper", "dxvk-$dxvk-1")
+        put("dxwrapperConfig", "version=$dxvk-1" + if (dxvkChoice == DxvkChoice.NEWER) ",tilerMode=True" else "")
         put("wineVersion", WINE_ENTRY)
         put("containerVariant", "bionic")
         put("fexcoreVersion", "2609-0")
@@ -1305,6 +1339,7 @@ private suspend fun prepareRuntime(context: Context, onStatus: (String) -> Unit)
 private fun freeInternalMiB(context: Context) = context.filesDir.usableSpace / (1024 * 1024)
 
 private fun installBundledComponents(context: Context, gpu: GpuProfile, onStatus: (String) -> Unit) {
+    val dxvkVersion = DxvkChoice.versionFor(gpu, DxvkChoice.current(context))
     gpu.bundledDriver?.let { driverAsset ->
         val driverDir = File(context.filesDir, "contents/adrenotools/${gpu.driver}")
         installComponent(driverDir, R.string.mobile_launcher_graphics_install, onStatus, context) { staging ->
@@ -1319,9 +1354,9 @@ private fun installBundledComponents(context: Context, gpu: GpuProfile, onStatus
             listOf("profile.json", "bin/wine", "prefixPack.txz").all { File(staging, it).length() > 0 }
     }
 
-    val dxvkDir = File(ContentsManager.getContentTypeDir(context, ContentProfile.ContentType.CONTENT_TYPE_DXVK), gpu.dxvkVersion)
+    val dxvkDir = File(ContentsManager.getContentTypeDir(context, ContentProfile.ContentType.CONTENT_TYPE_DXVK), dxvkVersion)
     installComponent(dxvkDir, R.string.mobile_launcher_dxvk_install, onStatus, context) { staging ->
-        TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "bundled_components/dxvk-${gpu.dxvkVersion}.wcp", staging) &&
+        TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "bundled_components/dxvk-$dxvkVersion.wcp", staging) &&
             listOf("profile.json", "system32/d3d11.dll", "system32/dxgi.dll").all { File(staging, it).length() > 0 }
     }
 }

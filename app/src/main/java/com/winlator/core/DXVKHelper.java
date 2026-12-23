@@ -46,6 +46,13 @@ public class DXVKHelper {
             String[] parts = customDevice.split(":");
             content = (((((content + "dxgi.customDeviceId = " + parts[0] + "\n") + "dxgi.customVendorId = " + parts[1] + "\n") + "d3d9.customDeviceId = " + parts[0] + "\n") + "d3d9.customVendorId = " + parts[1] + "\n") + "dxgi.customDeviceDesc = \"" + parts[2] + "\"\n") + "d3d9.customDeviceDesc = \"" + parts[2] + "\"\n";
         }
+        // Fork option: DXVK 2.6+ tiler optimisations, forced on in case the Vulkan wrapper hides the real driver ID.
+        // DXVK splits DXVK_CONFIG on ';', and the value reaches it with the surrounding quotes, so the option sits
+        // between semicolons to be read as a line of its own.
+        String tilerMode = config.get("tilerMode");
+        if (!tilerMode.isEmpty()) {
+            content = content + ";dxvk.tilerMode = " + tilerMode + ";";
+        }
         if (config.getBoolean("constantBufferRangeCheck")) {
             content = content + "d3d11.constantBufferRangeCheck = \"True\"\n";
         }
