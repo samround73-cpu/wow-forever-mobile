@@ -478,6 +478,18 @@ internal fun WoWForeverScreen(
                             graphicsMode = it
                         }
                     }
+                    var performanceOverlay by remember { mutableStateOf(PerformanceOverlay.enabled(context)) }
+                    LinkButton(
+                        stringResource(
+                            if (performanceOverlay) R.string.mobile_launcher_performance_overlay_on
+                            else R.string.mobile_launcher_performance_overlay_off,
+                        ),
+                        Icons.Default.Analytics,
+                        !isLaunching,
+                    ) {
+                        performanceOverlay = !performanceOverlay
+                        PerformanceOverlay.save(context, performanceOverlay)
+                    }
                     var touchControlsHidden by remember { mutableStateOf(MobileTouchControls.isOverlayHidden(context)) }
                     LinkButton(
                         stringResource(
@@ -818,6 +830,17 @@ private fun performanceCpuCores(): String {
     return if (fast.size >= 2) fast.sorted().joinToString(",") else allCpuCores()
 }
 
+/** Fork option: DXVK's on-screen performance overlay. */
+object PerformanceOverlay {
+    private const val KEY_PERFORMANCE_OVERLAY = "performance_overlay"
+
+    fun enabled(context: Context) = prefs(context).getBoolean(KEY_PERFORMANCE_OVERLAY, false)
+
+    fun save(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PERFORMANCE_OVERLAY, enabled).apply()
+    }
+}
+
 object GamePath {
     private const val KEY_GAME_PATH = "game_path"
 
@@ -1079,7 +1102,10 @@ private suspend fun prepareLaunch(
 
     onStatus(context.getString(R.string.mobile_launcher_wine_container))
     val containerManager = ContainerManager(context)
-    val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), GraphicsMode.current(context))
+    val config = containerConfig(
+        gameRoot, gpu, screenSize, WowMachineIdentity.load(context), GraphicsMode.current(context),
+        PerformanceOverlay.enabled(context),
+    )
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
         val prefix = File(ImageFs.find(context).rootDir, "home/${ImageFs.USER}-$CONTAINER_ID")
@@ -1108,12 +1134,15 @@ private fun containerConfig(
     screenSize: String,
     identity: WowMachineIdentity,
     mode: GraphicsMode,
+    performanceOverlay: Boolean,
 ): JSONObject {
     val samsungEnv = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) " FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1" else ""
     val turnipEnv = gpu.tuDebug?.let { " MESA_VK_WSI_PRESENT_MODE=mailbox TU_DEBUG=$it" }.orEmpty()
     val pixelLogLevel = if (mode == GraphicsMode.QUALITY) "info" else "warn"
     val pixelLogEnv = if (BuildConfig.PIXEL_VULKAN_TEST) " DXVK_LOG_LEVEL=$pixelLogLevel DXVK_LOG_PATH=." else ""
-    val envVars = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact,deck_emu MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=0$turnipEnv$pixelLogEnv VKD3D_SHADER_MODEL=6_0 PULSE_LATENCY_MSEC=144 ${WowMachineIdentity.HOSTNAME_ENV}=${identity.computerName}$samsungEnv"
+    // GPU load and the CS (DXVK worker) thread show whether the GPU or the CPU side holds the frame back.
+    val hudEnv = if (performanceOverlay) " DXVK_HUD=fps,frametimes,gpuload,cs,submissions,drawcalls" else ""
+    val envVars = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact,deck_emu MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=0$turnipEnv$pixelLogEnv$hudEnv VKD3D_SHADER_MODEL=6_0 PULSE_LATENCY_MSEC=144 ${WowMachineIdentity.HOSTNAME_ENV}=${identity.computerName}$samsungEnv"
     return JSONObject().apply {
         put("id", CONTAINER_ID)
         put("name", "WoW Forever")

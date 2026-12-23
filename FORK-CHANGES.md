@@ -20,3 +20,5 @@ Based on bthginfo/wow-forever-mobile at tag `v2.4.4-mobile.43` (21 Dec 2026). Mo
     cluster (picked from each core's maximum clock).
   - *Fast (experimental)*: Balanced plus BCn texture decoding on the GPU (compute) instead of the CPU.
 - **Lower resolutions**: 480p and 540p join 720p, 900p and 1080p.
+- **Performance overlay**: a launcher switch that turns on DXVK's HUD (fps, frame times, GPU load, CS thread,
+  submissions, draw calls) to show whether the GPU or the CPU side limits the frame rate.

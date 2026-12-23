@@ -19,6 +19,8 @@
     <string name="mobile_launcher_region">Region · %1$s</string>
     <string name="mobile_launcher_resolution">Resolution · %1$s</string>
     <string name="mobile_launcher_graphics_mode">Graphics · %1$s</string>
+    <string name="mobile_launcher_performance_overlay_on">Performance overlay: On</string>
+    <string name="mobile_launcher_performance_overlay_off">Performance overlay: Off</string>
     <string name="mobile_launcher_tablet_edition">%1$s · Tablet layout</string>
     <string name="mobile_region_americas">Americas</string>
     <string name="mobile_region_europe">Europe</string>
