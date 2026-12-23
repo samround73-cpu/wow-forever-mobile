@@ -843,7 +843,7 @@ private fun performanceCpuCores(): String {
  * Fork option (Pixel builds): DXVK 2.7.1, whose tiler optimisations cut render pass splits on Mali and PowerVR.
  * It needs VK_KHR_maintenance5, so it stays a choice beside the 2.4.1 build.
  */
-enum class DxvkChoice(val label: String) {
+internal enum class DxvkChoice(val label: String) {
     STABLE("2.4.1"), NEWER("2.7.1 (experimental)");
 
     companion object {
