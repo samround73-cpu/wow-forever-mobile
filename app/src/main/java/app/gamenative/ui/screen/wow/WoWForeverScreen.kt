@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -467,6 +468,16 @@ internal fun WoWForeverScreen(
                             resolution = it
                         }
                     }
+                    if (gpu.usesSystemDriver) {
+                        var graphicsMode by remember { mutableStateOf(GraphicsMode.current(context)) }
+                        OptionMenu(
+                            stringResource(R.string.mobile_launcher_graphics_mode, graphicsMode.label),
+                            Icons.Default.Speed, GraphicsMode.entries, graphicsMode, { it.label }, !isLaunching,
+                        ) {
+                            GraphicsMode.save(context, it)
+                            graphicsMode = it
+                        }
+                    }
                     var touchControlsHidden by remember { mutableStateOf(MobileTouchControls.isOverlayHidden(context)) }
                     LinkButton(
                         stringResource(
@@ -754,7 +765,8 @@ enum class GameRegion(@StringRes val label: Int) {
 
 /** The 16:9 render budget, before it's reshaped to the window's aspect ratio. Defaults to the GPU profile's size. */
 enum class RenderResolution(val size: String, val label: String) {
-    HD("1280x720", "720p"), HD_PLUS("1600x900", "900p"), FULL_HD("1920x1080", "1080p");
+    LOW("854x480", "480p"), SD("960x540", "540p"), HD("1280x720", "720p"), HD_PLUS("1600x900", "900p"),
+    FULL_HD("1920x1080", "1080p");
 
     companion object {
         private const val KEY_RESOLUTION = "resolution"
@@ -767,6 +779,43 @@ enum class RenderResolution(val size: String, val label: String) {
             prefs(context).edit().putString(KEY_RESOLUTION, resolution.name).apply()
         }
     }
+}
+
+/** Fork option: how the Pixel build converts textures its GPU can't read. See [GpuProfile.graphicsDriverConfig]. */
+enum class GraphicsMode(val label: String) {
+    QUALITY("Quality"), BALANCED("Balanced"), FAST("Fast (experimental)");
+
+    companion object {
+        private const val KEY_GRAPHICS_MODE = "graphics_mode"
+
+        fun current(context: Context): GraphicsMode =
+            prefs(context).getString(KEY_GRAPHICS_MODE, null)?.let { saved -> entries.firstOrNull { it.name == saved } }
+                ?: BALANCED
+
+        fun save(context: Context, mode: GraphicsMode) {
+            prefs(context).edit().putString(KEY_GRAPHICS_MODE, mode.name).apply()
+        }
+    }
+}
+
+private fun allCpuCores(): String = (0 until Runtime.getRuntime().availableProcessors()).joinToString(",")
+
+/**
+ * The cores outside the slowest cluster, judged by each core's maximum clock. Tensor chips pair a few fast cores with
+ * small efficiency cores, and game threads that land on the small ones stall the frame. Falls back to every core when
+ * the clocks can't be read or all cores are alike.
+ */
+private fun performanceCpuCores(): String {
+    val maxFreq = (0 until Runtime.getRuntime().availableProcessors()).associateWith { core ->
+        runCatching {
+            File("/sys/devices/system/cpu/cpu$core/cpufreq/cpuinfo_max_freq").readText().trim().toLong()
+        }.getOrNull()
+    }
+    val known = maxFreq.values.filterNotNull()
+    if (known.size != maxFreq.size || known.distinct().size < 2) return allCpuCores()
+    val slowest = known.min()
+    val fast = maxFreq.filterValues { it != slowest }.keys
+    return if (fast.size >= 2) fast.sorted().joinToString(",") else allCpuCores()
 }
 
 object GamePath {
@@ -1030,7 +1079,7 @@ private suspend fun prepareLaunch(
 
     onStatus(context.getString(R.string.mobile_launcher_wine_container))
     val containerManager = ContainerManager(context)
-    val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context))
+    val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), GraphicsMode.current(context))
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
         val prefix = File(ImageFs.find(context).rootDir, "home/${ImageFs.USER}-$CONTAINER_ID")
@@ -1053,10 +1102,17 @@ private suspend fun prepareLaunch(
     CONTAINER_ID
 }
 
-private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String, identity: WowMachineIdentity): JSONObject {
+private fun containerConfig(
+    gameRoot: File,
+    gpu: GpuProfile,
+    screenSize: String,
+    identity: WowMachineIdentity,
+    mode: GraphicsMode,
+): JSONObject {
     val samsungEnv = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) " FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1" else ""
     val turnipEnv = gpu.tuDebug?.let { " MESA_VK_WSI_PRESENT_MODE=mailbox TU_DEBUG=$it" }.orEmpty()
-    val pixelLogEnv = if (BuildConfig.PIXEL_VULKAN_TEST) " DXVK_LOG_LEVEL=info DXVK_LOG_PATH=." else ""
+    val pixelLogLevel = if (mode == GraphicsMode.QUALITY) "info" else "warn"
+    val pixelLogEnv = if (BuildConfig.PIXEL_VULKAN_TEST) " DXVK_LOG_LEVEL=$pixelLogLevel DXVK_LOG_PATH=." else ""
     val envVars = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact,deck_emu MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=0$turnipEnv$pixelLogEnv VKD3D_SHADER_MODEL=6_0 PULSE_LATENCY_MSEC=144 ${WowMachineIdentity.HOSTNAME_ENV}=${identity.computerName}$samsungEnv"
     return JSONObject().apply {
         put("id", CONTAINER_ID)
@@ -1065,7 +1121,11 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String,
         put("envVars", envVars)
         put("graphicsDriver", gpu.graphicsWrapper)
         put("graphicsDriverVersion", gpu.driver)
-        put("graphicsDriverConfig", gpu.graphicsDriverConfig)
+        put("graphicsDriverConfig", gpu.graphicsDriverConfig(mode))
+        // Always written, so switching back to Quality also restores every core.
+        val cores = if (mode == GraphicsMode.QUALITY) allCpuCores() else performanceCpuCores()
+        put("cpuList", cores)
+        put("cpuListWoW64", cores)
         put("displayRenderer", "vulkan")
         put("dxwrapper", "dxvk-${gpu.dxvkVersion}-1")
         put("dxwrapperConfig", "version=${gpu.dxvkVersion}-1")

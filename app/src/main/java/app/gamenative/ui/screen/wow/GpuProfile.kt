@@ -48,12 +48,21 @@ internal enum class GpuProfile(
     );
 
     val graphicsDriverConfig: String
-        get() = if (driver == "System") {
-            "version=$driver,adrenotoolsTurnip=0,vulkanVersion=1.3,gpuName=Device,presentMode=fifo," +
-                "resourceType=auto,bcnEmulation=auto,bcnEmulationCache=1,quality=high"
-        } else {
-            "version=$driver,adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=auto,quality=high"
-        }
+        get() = graphicsDriverConfig(GraphicsMode.QUALITY)
+
+    /** Only the System-driver (Pixel) profiles change with [mode]; Turnip reads BCn textures directly. */
+    fun graphicsDriverConfig(mode: GraphicsMode): String = if (driver == "System") {
+        // quality=low converts BCn textures to ASTC 8x8 instead of 4x4: a quarter of the texture memory traffic and
+        // a cheaper conversion, at the cost of softer textures. bcnEmulationType=compute decodes them on the GPU.
+        val quality = if (mode == GraphicsMode.QUALITY) "high" else "low"
+        val compute = if (mode == GraphicsMode.FAST) ",bcnEmulationType=compute" else ""
+        "version=$driver,adrenotoolsTurnip=0,vulkanVersion=1.3,gpuName=Device,presentMode=fifo," +
+            "resourceType=auto,bcnEmulation=auto$compute,bcnEmulationCache=1,quality=$quality"
+    } else {
+        "version=$driver,adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=auto,quality=high"
+    }
+
+    val usesSystemDriver get() = driver == "System"
 
     companion object {
         private val maliPixelModels = setOf("Pixel Fold", "Pixel 9", "Pixel 9 Pro", "Pixel 9 Pro XL", "Pixel 9 Pro Fold")

@@ -13,3 +13,10 @@ Based on bthginfo/wow-forever-mobile at tag `v2.4.4-mobile.43` (21 Dec 2026). Mo
   "WoW Forever (My Build)", so it installs beside the official apps.
 - **Build workflow**: `.github/workflows/build-my-apk.yml` builds the APK from the Actions tab, with optional signing,
   and publishes it as a release.
+- **Graphics mode (Pixel builds)**: a "Graphics" option on the launcher.
+  - *Quality*: the original Pixel settings.
+  - *Balanced* (default): textures the GPU can't read are converted to ASTC 8x8 instead of 4x4 (a quarter of the
+    texture memory traffic, softer textures), DXVK logs only warnings, and the game is kept off the slowest CPU
+    cluster (picked from each core's maximum clock).
+  - *Fast (experimental)*: Balanced plus BCn texture decoding on the GPU (compute) instead of the CPU.
+- **Lower resolutions**: 480p and 540p join 720p, 900p and 1080p.
